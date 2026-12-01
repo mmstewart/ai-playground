@@ -44,7 +44,7 @@ class TextRequest(BaseModel):
 
     text: str = Field(
         min_length=10,
-        max_length=100_000,
+        max_length=20_000,
         description="The text to be summarized.",
     )
 

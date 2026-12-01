@@ -7,8 +7,8 @@
 A Python command-line tool for learning AI engineering, starting with the fundamentals: packaging, typing, testing, and
 CI. It works with Google's Gemini API in three modes: summarizing pasted text in five or fewer bullet points, returning
 a structured summary as validated JSON, or holding a multi-turn chat that remembers earlier messages. It also serves
-structured summaries and meeting notes over an async FastAPI web API, includes a benchmark comparing sequential and
-concurrent requests, and will grow into experiments with retrieval (RAG) and evals.
+structured summaries, meeting notes, and job posting extraction over an async FastAPI web API, includes a benchmark
+comparing sequential and concurrent requests, and will grow into experiments with retrieval (RAG) and evals.
 
 ## Features
 
@@ -32,8 +32,8 @@ concurrent requests, and will grow into experiments with retrieval (RAG) and eva
   output can be redirected to a file or piped into other tools.
 - **Async requests:** `ask_gemini_async` uses the SDK's async client, so many requests can run at once with
   `asyncio.gather`. A benchmark script measures the difference.
-- **Web API:** an async FastAPI app with `POST /summarize` and `POST /meeting-notes`, request validation, one shared
-  Gemini client, and error handlers that map each failure to the right HTTP status code.
+- **Web API:** an async FastAPI app with `POST /summarize`, `POST /meeting-notes`, and `POST /extract/job-post`, request
+  validation, one shared Gemini client, and error handlers that map each failure to the right HTTP status code.
 - **Testable design:** the Gemini client is created once and passed in (dependency injection), so tests use mocks and
   never call the real API.
 - **Code quality in CI:** pytest, Ruff (lint and formatting), and Pyright (type checking) run on every push.
@@ -139,13 +139,14 @@ Interactive docs are at http://127.0.0.1:8000/docs, where you can try each endpo
 
 ### Endpoints
 
-| Method | Path             | Returns                                                                              |
-| ------ | ---------------- | ------------------------------------------------------------------------------------ |
-| `GET`  | `/health`        | `{"status": "ok"}`                                                                   |
-| `POST` | `/summarize`     | A `Summary`: title, up to five key points, and sentiment                             |
-| `POST` | `/meeting-notes` | `MeetingNotes`: decisions, risks grouped by department, and action items with owners |
+| Method | Path                | Returns                                                                                       |
+| ------ | ------------------- | --------------------------------------------------------------------------------------------- |
+| `GET`  | `/health`           | `{"status": "ok"}`                                                                            |
+| `POST` | `/summarize`        | A `Summary`: title, up to five key points, and sentiment                                      |
+| `POST` | `/meeting-notes`    | `MeetingNotes`: decisions, risks grouped by department, and action items with owners          |
+| `POST` | `/extract/job-post` | `JobPosting`: role details, skills, experience, and employment type from a pasted job posting |
 
-Both `POST` endpoints take the same body. Text is trimmed and must be 10–10,000 characters:
+All `POST` endpoints take the same body. Text is trimmed and must be 10–10,000 characters:
 
 ```bash
 curl -X POST http://127.0.0.1:8000/summarize \
@@ -170,6 +171,51 @@ curl -X POST http://127.0.0.1:8000/summarize \
 	"risks": [{ "department": "Engineering", "risks": ["API rate limits for third-party wearable integrations."] }],
 	"action_items": [{ "task": "Finalize wireframes for the new profile settings page.", "owner": "Sarah" }]
 }
+```
+
+### Job posting extraction
+
+`/extract/job-post` turns a messy, pasted job posting into structured data. Fields the posting doesn't state come back
+empty (`null` or `[]`) instead of guessed, so an unlisted salary is never invented.
+
+Example output for a real web developer internship posting:
+
+```json
+{
+	"title": "Web Developer Internship",
+	"company": "McCurdy Real Estate & Auction, LLC",
+	"location": "Wichita, Kansas",
+	"work_arrangement": "onsite",
+	"salary": null,
+	"required_skills": ["HTML", "CSS", "JavaScript", "PHP", "SASS"],
+	"nice_to_have_skills": ["Vue.js", "React", "Angular", "Laravel", "SQL", "Git", "Data analysis"],
+	"soft_skills": ["Verbal and written communication", "Organizational skills", "Time-management"],
+	"education": null,
+	"years_of_experience": 1,
+	"experience_requirements": [
+		{ "skill": "HTML, CSS, and JavaScript", "years": 1 },
+		{ "skill": "PHP or similar server-side languages", "years": 0.5 }
+	],
+	"employment_type": "internship"
+}
+```
+
+Schema design notes:
+
+- **Optional single values** (`salary`, `education`) use `None` when not stated; **lists** default to `[]`, so there's
+  one way to say "nothing listed."
+- **Technical and soft skills are separate fields**, so the technical lists can be matched against a resume.
+- **Per-skill experience** (`experience_requirements`) keeps detail a single number loses: "6+ months of PHP" becomes
+  `0.5` years. Years must be `>= 0`.
+- **Fixed choices** use `Literal`: `work_arrangement` is `remote`, `hybrid`, or `onsite`; `employment_type` is
+  `full-time`, `part-time`, `contract`, or `internship`. Anything else fails validation.
+
+**Sending a posting from the command line:** JSON strings can't contain raw line breaks, so pasting a multi-line posting
+into the `/docs` box fails with `json_invalid`. Save the posting to a file and let `jq` escape it:
+
+```bash
+jq -Rs '{text: .}' posting.txt | curl -X POST http://127.0.0.1:8000/extract/job-post \
+  -H "Content-Type: application/json" -d @-
 ```
 
 ### Status codes
@@ -239,7 +285,7 @@ ai-playground/
 │   ├── api.py                    # FastAPI app: endpoints, lifespan, error handlers
 │   ├── clean_text.py             # text cleaning
 │   ├── llm.py                    # Gemini client, instructions, summary, async, structured, and chat calls
-│   └── schemas.py                # Pydantic models: TextRequest, Summary, MeetingNotes
+│   └── schemas.py                # Pydantic models: TextRequest, Summary, MeetingNotes, JobPosting
 ├── tests/
 │   ├── test_clean_text.py
 │   ├── test_api.py
@@ -260,6 +306,6 @@ ai-playground/
 - [x] Structured JSON output validated with Pydantic
 - [x] Async requests
 - [x] FastAPI endpoints for summaries and meeting notes
-- [ ] Job posting extraction endpoint (week 3 mini-build)
+- [x] Job posting extraction endpoint (week 3 mini-build)
 - [ ] Retrieval-augmented generation (RAG) with pgvector
 - [ ] Evals for answer quality
