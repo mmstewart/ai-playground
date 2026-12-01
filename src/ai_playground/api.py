@@ -13,7 +13,7 @@ from ai_playground.llm import (
     create_client,
     get_structured_async,
 )
-from ai_playground.schemas import MeetingNotes, Summary, TextRequest
+from ai_playground.schemas import JobPosting, MeetingNotes, Summary, TextRequest
 
 
 @asynccontextmanager
@@ -77,3 +77,8 @@ async def summarize(body: TextRequest, client: Client) -> Summary:
 @app.post("/meeting-notes", response_model=MeetingNotes)
 async def meeting_notes(body: TextRequest, client: Client) -> MeetingNotes:
     return await get_structured_async(client, body.text, MeetingNotes)
+
+
+@app.post("/extract/job-post", response_model=JobPosting)
+async def job_post(body: TextRequest, client: Client) -> JobPosting:
+    return await get_structured_async(client, body.text, JobPosting)
